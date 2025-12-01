@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>日本全国 市区町村 人口　選択　集計</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { margin: 0; padding: 0; display: flex; flex-direction: column; height: 100vh; font-family: sans-serif; overflow: hidden; }
+        
+        /* 上部パネル */
+        #info-panel { 
+            padding: 10px 15px; background: #222; color: white; 
+            display: flex; justify-content: space-between; align-items: center; 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.4); z-index: 1000; height: 50px; flex-shrink: 0;
+        }
+        .score-value { font-size: 2rem; font-weight: bold; color: #00e5ff; font-family: monospace; }
+        
+        /* メインコンテナ */
+        #main-container { display: flex; flex-grow: 1; height: calc(100vh - 70px); position: relative; }
+        
+        /* 地図本体 */
+        #map { flex-grow: 1; height: 100%; background: #ddd; z-index: 1; }
+
+        /* サイドバー */
+        #sidebar {
+            width: 250px; background: #f9f9f9; border-left: 1px solid #ccc;
+            overflow-y: auto; display: flex; flex-direction: column;
+            transition: transform 0.3s; z-index: 2;
+        }
+        .list-header { padding: 10px; background: #eee; font-weight: bold; border-bottom: 1px solid #ddd; }
+        #city-list { list-style: none; padding: 0; margin: 0; }
+        
+        /* リストアイテム */
+        #city-list li {
+            padding: 8px 10px; border-bottom: 1px solid #eee; font-size: 0.9rem;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        #city-list li:hover { background: #e0f7fa; cursor: pointer; }
+        
+        /* 都道府県名・市区町村名 */
+        .pref-name { font-size: 0.75rem; color: #888; display: block; margin-bottom: 2px; }
+        .city-name { font-weight: bold; color: #333; }
+
+        /* 合計行のデザイン（今回追加） */
+        .total-row {
+            background-color: #fff3e0 !important; /* 薄いオレンジ背景 */
+            border-top: 2px solid #ff9800 !important;
+            font-weight: bold;
+            position: sticky; bottom: 0; /* (オプション) リストの底に固定したければこれ */
+        }
+
+        /* スマホ用サイドバー開閉ボタン */
+        .sidebar-toggle { display: none; } 
+
+        /* ラベル */
+        .city-label {
+            background: rgba(255, 255, 255, 0.7); border: 1px solid #999; border-radius: 3px;
+            padding: 0 2px; font-size: 10px; color: #333; white-space: nowrap; pointer-events: none;
+            text-align: center;
+        }
+        .map-zoomed-out .city-label { display: none !important; }
+
+        /* --- 出典ボタン (左下) --- */
+        #credit-btn {
+            position: absolute; 
+            bottom: 25px; left: 10px; 
+            z-index: 900;
+            background: white; width: 34px; height: 34px; border-radius: 50%;
+            text-align: center; line-height: 34px; font-weight: bold; color: #444; font-family: serif; font-size: 1.2rem;
+            box-shadow: 0 0 5px rgba(0,0,0,0.3); cursor: pointer; border: 2px solid #ccc;
+        }
+
+        /* --- 出典ウィンドウ (ボタンの上) --- */
+        #credit-popup {
+            display: none; 
+            position: absolute; 
+            bottom: 70px; left: 10px; 
+            z-index: 2000;
+            background: white; 
+            padding: 15px; 
+            border-radius: 5px; 
+            width: 280px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.2); 
+            font-size: 0.85rem; 
+            line-height: 1.5;
+            border: 1px solid #ccc;
+        }
+
+        #credit-popup h3 { margin-top: 0; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; font-size: 1rem; color: #333; }
+        #credit-popup p { margin: 5px 0; }
+        #credit-popup a { color: #007bff; text-decoration: none; }
+        #credit-popup a:hover { text-decoration: underline; }
+        .close-popup { float: right; cursor: pointer; font-size: 1.2rem; color: #999; margin-top: -5px; }
+
+        /* スマホ対応 */
+        @media (max-width: 600px) {
+            #sidebar { position: absolute; right: 0; top: 0; bottom: 0; transform: translateX(100%); width: 85%; box-shadow: -2px 0 5px rgba(0,0,0,0.2); }
+            #sidebar.open { transform: translateX(0); }
+            .sidebar-toggle { display: inline-block; margin-left: 10px; font-size: 0.8rem; background: #555; border:none; color:white; padding:5px 8px; border-radius:3px;}
+            
+            #credit-btn { bottom: 25px; left: 10px; }
+            #credit-popup { bottom: 70px; left: 10px; width: 250px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="info-panel">
+    <div>
+        <span style="font-size:0.8rem; color:#ccc;">選択数: <span id="selected-count">0</span></span>
+        <button class="sidebar-toggle" onclick="toggleSidebar()">一覧</button>
+    </div>
+    <div style="text-align:right;">
+        <span id="total-pop" class="score-value">0</span> <span style="font-size:0.9rem">人</span>
+    </div>
+    <button onclick="resetMap()" style="margin-left:10px; padding:5px 10px; cursor:pointer; background:#ff5252; color:white; border:none; border-radius:3px;">リセット</button>
+</div>
+
+<div id="main-container">
+    <div id="map"></div>
+    <div id="sidebar">
+        <div class="list-header">選択した自治体</div>
+        <ul id="city-list">
+            <li style="padding:10px; color:#888;">地図をクリックして<br>選択してください</li>
+        </ul>
+    </div>
+</div>
+
+<div id="credit-btn" onclick="toggleCredit()">i</div>
+
+<div id="credit-popup">
+    <span class="close-popup" onclick="toggleCredit()">×</span>
+    <h3>データ出典</h3>
+    <p>
+        <strong>行政区画：</strong><br>
+        <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-v3_1.html" target="_blank">国土数値情報 行政区域データ</a> (国土交通省)
+    </p>
+    <p>
+        <strong>総人口：</strong><br>
+        <a href="https://www.e-stat.go.jp/regional-statistics/ssdsview/municipality" target="_blank">国勢調査（2020年）</a>
+    </p>
+    <p style="font-size:0.75rem; color:#666; border-top:1px solid #eee; padding-top:10px; margin-top:10px;">
+        ※本サイトは上記データを編集・加工して作成しています。<br>
+        地図タイル: 国土地理院, 産総研地質調査総合センター
+    </p>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    // --- 1. 地図設定と背景タイルの定義 ---
+    const gsiStd = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', { attribution: '国土地理院', maxZoom: 18 });
+    const gsiPale = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { attribution: '国土地理院', maxZoom: 18 });
+    const gsiRelief = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/relief/{z}/{x}/{y}.png', { attribution: '国土地理院', maxZoom: 18 });
+    const gsiPhoto = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', { attribution: '国土地理院', maxZoom: 18 });
+    const gsiBlank = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/blank/{z}/{x}/{y}.png', { attribution: '国土地理院', maxZoom: 14 });
+    const seamlessGeo = L.tileLayer('https://gbank.gsj.jp/seamless/v2/api/1.2.1/tiles/{z}/{y}/{x}.png', { attribution: '産総研', opacity: 0.7 });
+
+    const map = L.map('map', { 
+        center: [38.5, 137.0], 
+        zoom: 5,
+        layers: [gsiPale],
+        zoomControl: false 
+    });
+
+    L.control.zoom({ position: 'topleft' }).addTo(map);
+
+    const baseMaps = {
+        "淡色地図": gsiPale,
+        "標準地図": gsiStd,
+        "色別標高図": gsiRelief,
+        "航空写真": gsiPhoto,
+        "白地図": gsiBlank,
+        "地質図": seamlessGeo
+    };
+    L.control.layers(baseMaps, null, { position: 'topleft' }).addTo(map);
+
+    // --- 変数定義 ---
+    let geojsonLayer;
+    let totalPopulation = 0;
+    let selectedCities = []; 
+
+    // --- 2. ラベル表示制御 ---
+    function updateLabelVisibility() {
+        const zoom = map.getZoom();
+        const mapContainer = document.getElementById('map');
+        if (zoom < 10) { 
+            mapContainer.classList.add('map-zoomed-out');
+        } else {
+            mapContainer.classList.remove('map-zoomed-out');
+        }
+    }
+    map.on('zoomend', updateLabelVisibility);
+    updateLabelVisibility(); 
+
+    // --- 3. GeoJSON読み込み ---
+    fetch('japan_all.geojson')
+        .then(res => res.json())
+        .then(data => {
+            geojsonLayer = L.geoJSON(data, {
+                style: feature => ({
+                    fillColor: feature.properties.selected ? "#ff5252" : "#3498db",
+                    weight: 1.0, color: 'white', opacity: 0.8, fillOpacity: 0.4
+                }),
+                onEachFeature: onEachFeature
+            }).addTo(map);
+        })
+        .catch(err => console.error(err));
+
+    function onEachFeature(feature, layer) {
+        feature.properties.selected = false;
+        
+        const pref = feature.properties.N03_001 || ""; // 都道府県
+        const name = feature.properties.N03_004 || feature.properties.N03_003; // 市区町村
+        const pop = feature.properties.pop || 0;
+        
+        layer.bindTooltip(`<div>${name}</div><div>${Math.round(pop/1000)}k</div>`, {
+            permanent: true, direction: 'center', className: 'city-label' 
+        });
+
+        layer.on('click', (e) => {
+            feature.properties.selected = !feature.properties.selected;
+            if(feature.properties.selected){
+                totalPopulation += pop;
+                selectedCities.push({ pref: pref, name: name, pop: pop, id: L.stamp(layer) });
+            } else {
+                totalPopulation -= pop;
+                selectedCities = selectedCities.filter(item => item.id !== L.stamp(layer));
+            }
+            geojsonLayer.resetStyle(e.target);
+            updateDisplay();
+        });
+    }
+
+    // --- 画面更新 ---
+    function updateDisplay() {
+        document.getElementById('total-pop').innerText = totalPopulation.toLocaleString();
+        document.getElementById('selected-count').innerText = selectedCities.length;
+
+        const listEl = document.getElementById('city-list');
+        listEl.innerHTML = ""; 
+        
+        if (selectedCities.length === 0) {
+            listEl.innerHTML = '<li style="padding:10px; color:#888;">選択なし</li>';
+            return;
+        }
+
+        // リスト項目の追加
+        selectedCities.forEach(city => {
+            const li = document.createElement('li');
+            li.innerHTML = `
+                <div style="display:flex; flex-direction:column;">
+                    <span class="pref-name">${city.pref}</span>
+                    <span class="city-name">${city.name}</span>
+                </div>
+                <span>${city.pop.toLocaleString()}</span>
+            `;
+            listEl.appendChild(li);
+        });
+
+        // ★追加機能: 一番下に合計値を表示★
+        if (selectedCities.length > 0) {
+            const totalLi = document.createElement('li');
+            totalLi.className = "total-row"; // CSSクラス適用
+            totalLi.innerHTML = `
+                <span style="font-size:1rem;">合計</span>
+                <span style="color:#e65100; font-size:1.1rem;">${totalPopulation.toLocaleString()} 人</span>
+            `;
+            listEl.appendChild(totalLi);
+        }
+        
+        // 自動で一番下（合計）が見えるようにスクロールする場合
+        // document.getElementById('sidebar').scrollTop = document.getElementById('sidebar').scrollHeight;
+    }
+
+    function resetMap() {
+        if(geojsonLayer) {
+            geojsonLayer.eachLayer(l => l.feature.properties.selected = false);
+            geojsonLayer.resetStyle();
+        }
+        totalPopulation = 0;
+        selectedCities = [];
+        updateDisplay();
+    }
+
+    function toggleSidebar() {
+        document.getElementById('sidebar').classList.toggle('open');
+    }
+
+    function toggleCredit() {
+        const popup = document.getElementById('credit-popup');
+        if (popup.style.display === 'block') {
+            popup.style.display = 'none';
+        } else {
+            popup.style.display = 'block';
+        }
+    }
+</script>
+</body>
+</html>
