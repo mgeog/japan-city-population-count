@@ -1,5 +1,6 @@
 # japan-city-population-count
 選択した日本の市区町村の人口を合算するWebアプリ（データ：2020年国勢調査・国土数値情報） / A web app to sum the population of selected Japanese municipalities. (Data: 2020 Census &amp; MLIT)
+https://mgeog.github.io/japan-city-population-count/
 
 ## 概要 / Overview
 地図上で選択した日本の市区町村の人口を合算するWebシミュレーターです。
